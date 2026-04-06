@@ -1,1 +1,35 @@
-Welcome to the new-api wiki!
+# New API 二次开发文档
+
+基于 [Calcium-Ion/new-api](https://github.com/Calcium-Ion/new-api) 的二次开发，集成外部用户管理系统。
+
+## API 文档
+
+| 文档 | 说明 |
+|------|------|
+| [API 总览](API-Overview) | 外部用户 API 统一入口 |
+| [V1 API 规格](V1-External-User-API) | 用户+Token 模式，独立额度 |
+| [V2 API 规格](V2-External-User-API) | 平台集成模式，无限额度 |
+| [回调功能](Callback-Feature) | Token 消费回调（CEC 集成） |
+| [Token 额度迁移指南](Token-Quota-Migration-Guide) | Token 额度模型变更说明 |
+
+## 架构决策记录 (ADR)
+
+| ADR | 说明 |
+|-----|------|
+| [ADR-001: 额度模型](ADR-001-Quota-Model) | V1/V2 API 额度模型设计 |
+| [ADR-002: 停用 API](ADR-002-Deactivation-API) | 外部用户停用策略 |
+
+## 产品规划 (Epic)
+
+| Epic | 状态 | 说明 |
+|------|------|------|
+| [Epic-001: 外部用户系统](Epic-001-External-User) | ✅ 完成 | external_user_id 映射 + 7 个核心 API |
+| [Epic-002: 微信小程序](Epic-002-Wechat-Miniprogram) | ✅ 完成 | OpenID 优先匹配 + 多平台统一 |
+
+## 开发
+
+- [开发指南](Development-Guide)
+
+---
+
+> 代码仓库: [dreamlx/new-api](https://github.com/dreamlx/new-api) | 旧代码备份: `legacy/main` 分支
