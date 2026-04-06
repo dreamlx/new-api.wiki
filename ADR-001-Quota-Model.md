@@ -271,8 +271,43 @@ if userQuota <= 0 {
 
 ---
 
+## V2 重建决策（2026-04-06）
+
+在 V2 API 重建过程中，方案A 已被自动化实现，方案B 和方案C 不再需要。
+
+### 方案A 自动化
+
+- 平台用户（`platform_{platform_id}`）在首次授权时自动创建
+- 初始 Quota 设置为 499999500000（约$1M），无需手动干预
+- 代码层面：`model/user.go` 中平台用户创建逻辑自动设置大额度
+- 所有 V2 Token 从创建起即为 UnlimitedQuota=true，不再有"首次授权/重复授权"的区分
+
+### Trust Quota Bypass 验证
+
+已验证与上游 BillingSession 的兼容性：
+
+1. 平台用户 Quota=499999500000 + Token UnlimitedQuota=true
+2. BillingSession 检测到此组合后触发 **Trust Quota Bypass**
+3. 效果：完全跳过 pre-consume（预扣费）检查
+4. 消除了此前"用户额度不足"的错误
+5. 消费仅记录流水，不实际扣减平台用户余额
+
+### 方案B、方案C 评估结论
+
+- **方案B（预算模式字段）**：不再需要。V2 无限额度 + Trust Quota Bypass 已覆盖平台场景，无需新增 `BudgetOnly` 字段。
+- **方案C（V2支持Token额度限制）**：暂不实施。当前无平台方提出 Token 级消费上限的需求，如有需要可在后续版本中评估。
+
+### `initial_quota` 参数正式移除
+
+- `initial_quota` 此前已标记为废弃（2025-11-18）
+- 本次重建中正式从 API 接口定义和文档中移除
+- 所有 V2 Token 统一使用无限额度，不接受额度参数
+
+---
+
 ## 修订历史
 
 | 版本 | 日期 | 变更内容 |
 |------|------|---------|
 | 0.1 | 2026-01-22 | 初稿，整理V1/V2差异和解决方案 |
+| 0.2 | 2026-04-06 | V2 重建决策：方案A自动化，Trust Quota Bypass验证通过，方案B/C不再需要 |

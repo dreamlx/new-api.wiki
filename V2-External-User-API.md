@@ -1,6 +1,6 @@
 # 外部用户系统集成 API 文档 (V2 - 平台集成)
 
-**📖 文档导航**：[← 返回API总览](external-api-overview.md) | [V1个人用户API →](external-user-api.md)
+**文档导航**：[返回API总览](API-Overview.md) | [V1个人用户API](V1-External-User-API.md)
 
 ---
 
@@ -9,21 +9,21 @@
 本文档描述了 New API 为外部用户系统（下游平台）设计的 **V2 平台集成**方案。该方案旨在为下游平台提供更大的灵活性，允许平台方自主管理用户和API密钥（Token），同时利用 New API 作为强大的LLM网关。
 
 **适用场景**：
-- ✅ 下游平台集成（如API转售平台）
-- ✅ 平台拥有自己的用户系统和计费系统
-- ✅ 平台需要自己生成和管理Token
-- ✅ New API仅作为LLM网关，不参与计费
+- 下游平台集成（如API转售平台）
+- 平台拥有自己的用户系统和计费系统
+- 平台需要自己生成和管理Token
+- New API仅作为LLM网关，不参与计费
 
-**如果你的场景是面向个人用户的前端应用**，请查看 [V1 个人用户API文档](external-user-api.md)。
+**如果你的场景是面向个人用户的前端应用**，请查看 [V1 个人用户API文档](V1-External-User-API.md)。
 
 ---
 
-## 🚀 快速开始（3分钟上手）
+## 快速开始（3分钟上手）
 
 ### 完整工作流示例
 
 ```bash
-# 1. 授权平台Token（首次）
+# 1. 授权平台Token（幂等，重复调用返回已有Token）
 curl -X POST "http://localhost:3000/api/v2/external/tokens/authorize" \
   -H "Content-Type: application/json" \
   -d '{
@@ -34,19 +34,9 @@ curl -X POST "http://localhost:3000/api/v2/external/tokens/authorize" \
       "user_type": "premium"
     }
   }'
-# 响应：status: "authorized", current_quota: 5000000（首次有额度）
+# 响应：status: "authorized", unlimited_quota: true
 
-# 2. 重复授权同一Token（转为无限额度）
-curl -X POST "http://localhost:3000/api/v2/external/tokens/authorize" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "platform_id": "asd",
-    "token_key": "sk-abc123def456789xyz",
-    "initial_quota": 10000000
-  }'
-# 响应：status: "updated_unlimited", current_quota: 0（无限额度）
-
-# 3. 用户使用Token调用LLM
+# 2. 用户使用Token调用LLM
 curl -X POST "http://localhost:3000/v1/chat/completions" \
   -H "Authorization: Bearer sk-abc123def456789xyz" \
   -H "Content-Type: application/json" \
@@ -55,51 +45,45 @@ curl -X POST "http://localhost:3000/v1/chat/completions" \
     "messages": [{"role": "user", "content": "Hello!"}]
   }'
 
-# 4. 查询平台消费流水
-curl "http://localhost:3000/api/v2/external/platforms/asd/logs?start_date=2025-11-01&end_date=2025-11-30"
+# 3. 查询平台消费流水
+curl "http://localhost:3000/api/v2/external/platforms/asd/logs?start_date=2026-04-01&end_date=2026-04-30"
 # 响应包含：完整token_key、模型名、tokens数、quota消费
+
+# 4. 按Token过滤消费流水（新增）
+curl "http://localhost:3000/api/v2/external/platforms/asd/logs?start_date=2026-04-01&end_date=2026-04-30&token_key=sk-abc123def456789xyz"
 ```
 
 **关键特性**：
-- ✅ Token自动获得无限额度（UnlimitedQuota=true）
-- ✅ 平台查询消费流水后自己计费
-- ✅ token_key返回完整密钥（便于平台匹配）
-
-### 测试脚本
-
-```bash
-# 自动化测试（所有5个场景）
-bash scripts/test-v2-platform-quota.sh
-
-# 真实curl测试
-bash /tmp/real-v2-api-test.sh
-
-# 查看测试报告
-cat /tmp/real-api-test-report.md  # 第262行起
-```
-
-**测试结果**：17/17 通过 ✅
+- 所有Token从创建起即为无限额度（UnlimitedQuota=true）
+- 平台用户自动创建，初始额度约$1M（触发 Trust Quota Bypass）
+- 平台查询消费流水后自己计费
+- token_key返回完整密钥（便于平台匹配）
+- 支持按 token_key 过滤消费流水
 
 ---
 
 ### 核心设计理念：授权计费网关 (Authorized Billing Gateway)
 
-v2 接口采用了一种简化的设计原则，其核心原则是：
+V2 接口采用了一种简化的设计原则：
 
 - **New API作为纯计费网关**：不关心下游平台的用户管理体系，只负责验证被授权的密钥并进行计费。
 - **保持内部兼容性**：New API内部仍然使用`users`表和`tokens`表来保持数据完整性，但对外部隐藏这些复杂性。
 - **极简接口**：只提供两个核心接口，降低下游平台的集成复杂度。
 - **零数据库修改**：基于现有`Log`表和`Token`表结构实现，无需任何数据库结构调整。
+- **Trust Quota Bypass**：平台用户初始额度为 499999500000（约$1M），配合 UnlimitedQuota=true，上游 BillingSession 会触发 Trust Quota Bypass，完全跳过预扣费检查。
 
-### v1 与 v2 对比
+### V1 与 V2 对比
 
-| 特性 | v1 (User-based) | v2 (Authorized Gateway) |
+| 特性 | V1 (User-based) | V2 (Authorized Gateway) |
 | :--- | :--- | :--- |
 | **计费主体** | 用户 (`external_user_id`) | **密钥 (`token_key`)** |
 | **密钥生成方** | New API | **下游平台** |
 | **用户管理** | New API管理 | **下游平台管理** |
 | **接口复杂度** | 7个接口 | **2个核心接口** |
 | **New API角色** | 用户系统 + 计费网关 | **纯计费网关** |
+| **Token额度模式** | 独立额度（预锁定） | **无限额度（自动）** |
+| **平台用户创建** | 手动管理 | **自动创建（大额度）** |
+| **预扣费检查** | 正常执行 | **Trust Quota Bypass 跳过** |
 
 ---
 
@@ -107,11 +91,11 @@ v2 接口采用了一种简化的设计原则，其核心原则是：
 
 ### 1. 密钥授权接口
 
-此接口用于在New API系统中授权一个由下游平台生成的密钥，并为其设置初始计费额度。
+此接口用于在New API系统中授权一个由下游平台生成的密钥。
 
-- **接口**: `POST /v2/external/tokens/authorize`
+- **接口**: `POST /api/v2/external/tokens/authorize`
 - **描述**: 授权一个新的API密钥，使其可以在New API系统中进行模型调用和计费。
-- **幂等性**: 是。使用相同的`token_key`多次调用，将更新额度而非重复创建。
+- **幂等性**: 基于 `token_key` 幂等。使用相同的 `token_key` 多次调用，返回已有Token信息，不会重复创建。
 - **内部实现**: 基于`Token`表和`User`表，`platform_id`对应特殊用户`username="platform_{platform_id}"`。
 
 **请求体 (`Request Body`)**:
@@ -119,7 +103,6 @@ v2 接口采用了一种简化的设计原则，其核心原则是：
 {
   "platform_id": "asd",
   "token_key": "sk-abc123def456789xyz",
-  "initial_quota": 5000000,
   "metadata": {
     "platform_user_id": "user_123",
     "user_type": "premium",
@@ -131,34 +114,31 @@ v2 接口采用了一种简化的设计原则，其核心原则是：
 **字段说明**:
 - `platform_id`: 必填，下游平台的唯一标识符，对应New API内部用户`username="platform_{platform_id}"`。
 - `token_key`: 必填，下游平台生成的API密钥，**必须以`sk-`开头**且长度不少于10个字符。系统会自动去掉`sk-`前缀后存储。
-- `initial_quota`: ~~必填，初始额度，单位为quota~~ **已废弃**（2025-11-18）
 - `metadata`: 可选，平台自定义的元数据，用于内部追踪。
 
-⚠️ **2025-11-18重要变更**：
-- V2平台Token统一使用**无限额度模式** (`UnlimitedQuota=true`)
-- `initial_quota`参数已废弃，系统自动忽略
-- V2平台在自己的系统完成计费，New API仅作为LLM网关
-- 无需担心额度限制，所有V2 Token自动获得无限额度
+**内部行为**：
+- 若 `platform_{platform_id}` 用户不存在，自动创建（Quota=499999500000, IsExternal=true）
+- 所有Token创建时即为 UnlimitedQuota=true，无需二次授权
+- 若 `token_key` 已注册，直接返回已有Token信息
 
-**⚠️ 重要说明**：
-- `token_key` 必须以 `sk-` 开头，格式为：`sk-{随机字符串}`
+**token_key 格式要求**：
+- 必须以 `sk-` 开头，格式为：`sk-{随机字符串}`
 - **随机字符串部分禁止包含 `-` 分隔符**，因为系统验证时会按 `-` 分割并只取第一部分
-- ✅ **正确示例**：`sk-a99416b67cb54e178e9ffe8a55c255ae`（推荐使用32-48位字母数字组合）
-- ❌ **错误示例**：`sk-2-a99416b67cb54e178e9ffe8a55c255ae`（包含额外的 `-`，会导致验证失败）
+- 正确示例：`sk-a99416b67cb54e178e9ffe8a55c255ae`（推荐使用32-48位字母数字组合）
+- 错误示例：`sk-2-a99416b67cb54e178e9ffe8a55c255ae`（包含额外的 `-`，会导致验证失败）
 - 系统会自动去掉 `sk-` 前缀后存储到数据库
 - 用户调用 API 时需要带完整 token，例如：`Authorization: Bearer sk-a99416b67cb54e178e9ffe8a55c255ae`
 
-**响应体 (`Response Body` - 成功)**:
+**响应体 (`Response Body` - 成功/新建)**:
 ```json
 {
   "success": true,
   "message": "密钥授权成功",
   "data": {
     "token_key": "sk-abc123def456789xyz",
-    "current_quota": 5000000,
-    "quota_usd": 10.0,
+    "unlimited_quota": true,
     "status": "authorized",
-    "created_at": "2025-10-21T10:30:00Z",
+    "created_at": "2026-04-06T10:30:00Z",
     "proxy_user_id": 1001
   }
 }
@@ -168,14 +148,12 @@ v2 接口采用了一种简化的设计原则，其核心原则是：
 ```json
 {
   "success": true,
-  "message": "密钥已存在，额度已更新",
+  "message": "密钥已存在",
   "data": {
     "token_key": "sk-abc123def456789xyz",
-    "previous_quota": 3000000,
-    "current_quota": 5000000,
-    "quota_added": 2000000,
-    "status": "updated",
-    "updated_at": "2025-10-21T10:30:00Z"
+    "unlimited_quota": true,
+    "status": "existing",
+    "created_at": "2026-04-01T10:30:00Z"
   }
 }
 ```
@@ -193,20 +171,24 @@ v2 接口采用了一种简化的设计原则，其核心原则是：
 
 查询指定平台在时间范围内的所有消费记录，用于平台对账和审计。
 
-- **接口**: `GET /v2/external/platforms/{platform_id}/logs`
+- **接口**: `GET /api/v2/external/platforms/{platform_id}/logs`
 - **描述**: 获取指定平台下所有密钥的消费日志，包含模型调用、token消费明细等。
 - **内部实现**: 基于现有`Log`表和`Token`表，通过JOIN查询获取完整信息。
 
 **查询参数 (`Query Parameters`)**:
 - `platform_id`: 必填，路径参数，平台标识符
-- `start_date`: 必填，开始日期，格式：2025-10-01
-- `end_date`: 必填，结束日期，格式：2025-10-31
+- `start_date`: 必填，开始日期，格式：2026-04-01
+- `end_date`: 必填，结束日期，格式：2026-04-30
 - `page`: 可选，页码，默认为1
 - `page_size`: 可选，每页大小，默认20，最大100
+- `token_key`: 可选，按Token密钥过滤，返回指定Token的消费记录（**2026-04-06 新增**）
 
 **请求示例**:
 ```
-GET /v2/external/platforms/asd/logs?start_date=2025-10-20&end_date=2025-10-21&page=1&page_size=20
+GET /api/v2/external/platforms/asd/logs?start_date=2026-04-01&end_date=2026-04-30&page=1&page_size=20
+
+# 按Token过滤
+GET /api/v2/external/platforms/asd/logs?start_date=2026-04-01&end_date=2026-04-30&token_key=sk-abc123def456789xyz
 ```
 
 **内部SQL查询逻辑**:
@@ -226,6 +208,7 @@ LEFT JOIN users ON tokens.user_id = users.id
 WHERE users.username = 'platform_asd'
   AND logs.type = 2  -- LogTypeConsume
   AND logs.created_at BETWEEN start_timestamp AND end_timestamp
+  -- 可选：AND tokens.key = 'abc123def456789xyz'  (token_key过滤)
 ORDER BY logs.id DESC
 ```
 
@@ -237,13 +220,13 @@ ORDER BY logs.id DESC
   "data": {
     "platform_id": "asd",
     "date_range": {
-      "start_date": "2025-10-20",
-      "end_date": "2025-10-21"
+      "start_date": "2026-04-01",
+      "end_date": "2026-04-30"
     },
     "logs": [
       {
         "log_id": "12345",
-        "time": "2025-10-20T15:30:00Z",
+        "time": "2026-04-05T15:30:00Z",
         "token_key": "sk-abc123def456789xyz",
         "model_name": "claude-3-5-sonnet-20241022",
         "prompt_tokens": 150,
@@ -253,7 +236,7 @@ ORDER BY logs.id DESC
       },
       {
         "log_id": "12344",
-        "time": "2025-10-20T16:45:12Z",
+        "time": "2026-04-05T16:45:12Z",
         "token_key": "sk-xyz789uvw012345abc",
         "model_name": "gpt-4o",
         "prompt_tokens": 200,
@@ -261,22 +244,6 @@ ORDER BY logs.id DESC
         "total_tokens": 320,
         "quota_cost": 960
       }
-    ],
-    "summary": {
-      "total_requests": 2,
-      "total_tokens": 550,
-      "total_quota_consumed": 2110
-    }
-  }
-}
-```
-
-**字段说明**：
-- `token_key`: **完整的Token密钥**（2025-11-18修复）
-  - ✅ 返回完整密钥：`sk-abc123def456789xyz`
-  - ✅ 便于平台方匹配识别
-  - ✅ 平台可根据token_key分组统计各Token消费
-  - ⚠️ 注意安全：仅在授权的平台间传输
     ],
     "pagination": {
       "page": 1,
@@ -297,6 +264,10 @@ ORDER BY logs.id DESC
   }
 }
 ```
+
+**字段说明**：
+- `token_key`: 完整的Token密钥，便于平台方匹配识别和分组统计
+- 注意安全：仅在授权的平台间传输
 
 **响应体 (`Response Body` - 平台不存在)**:
 ```json
@@ -320,17 +291,16 @@ ORDER BY logs.id DESC
 
 ## 完整工作流示例
 
-### 步骤1：下游平台生成并授权密钥
+### 步骤1：下游平台授权密钥
 
 下游平台`asd`为用户`user_123`生成密钥，并在New API中授权：
 
 ```bash
-curl -X POST "http://your-new-api-domain.com/v2/external/tokens/authorize" \
+curl -X POST "http://your-new-api-domain.com/api/v2/external/tokens/authorize" \
   -H "Content-Type: application/json" \
   -d '{
     "platform_id": "asd",
-    "token_key": "sk-user123key20251021abc",
-    "initial_quota": 10000000,
+    "token_key": "sk-user123key20260406abc",
     "metadata": {
       "platform_user_id": "user_123",
       "user_type": "premium"
@@ -344,12 +314,11 @@ curl -X POST "http://your-new-api-domain.com/v2/external/tokens/authorize" \
   "success": true,
   "message": "密钥授权成功",
   "data": {
-    "token_key": "sk-user123key20251021abc",
-    "current_quota": 10000000,
-    "quota_usd": 20.0,
+    "token_key": "sk-user123key20260406abc",
+    "unlimited_quota": true,
     "status": "authorized",
-    "created_at": "2025-10-21T10:30:00Z",
-    "platform_user_id": "platform_asd"
+    "created_at": "2026-04-06T10:30:00Z",
+    "proxy_user_id": 1001
   }
 }
 ```
@@ -360,7 +329,7 @@ curl -X POST "http://your-new-api-domain.com/v2/external/tokens/authorize" \
 
 ```bash
 curl -X POST "http://your-new-api-domain.com/v1/chat/completions" \
-  -H "Authorization: Bearer sk-user123key20251021abc" \
+  -H "Authorization: Bearer sk-user123key20260406abc" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "claude-3-5-sonnet-20241022",
@@ -376,10 +345,14 @@ curl -X POST "http://your-new-api-domain.com/v1/chat/completions" \
 下游平台查询整个平台的消费流水进行对账：
 
 ```bash
-curl -X GET "http://your-new-api-domain.com/v2/external/platforms/asd/logs?start_date=2025-10-20&end_date=2025-10-21&page_size=50"
+# 查询全部消费
+curl "http://your-new-api-domain.com/api/v2/external/platforms/asd/logs?start_date=2026-04-01&end_date=2026-04-30&page_size=50"
+
+# 按Token过滤
+curl "http://your-new-api-domain.com/api/v2/external/platforms/asd/logs?start_date=2026-04-01&end_date=2026-04-30&token_key=sk-user123key20260406abc"
 ```
 
-**响应**会显示平台`asd`下所有密钥的消费记录，下游平台可以按`token_key`进行分组统计。
+**响应**会显示平台`asd`下所有密钥（或指定密钥）的消费记录，下游平台可以按`token_key`进行分组统计。
 
 ---
 
@@ -390,7 +363,6 @@ curl -X GET "http://your-new-api-domain.com/v2/external/platforms/asd/logs?start
 | `INVALID_PARAMETER` | 400 | 请求参数格式错误或缺少必填参数 |
 | `PLATFORM_NOT_FOUND` | 404 | 指定的平台不存在 |
 | `TOKEN_EXISTS` | 409 | 密钥已存在但属于不同平台 |
-| `QUOTA_EXCEEDED` | 400 | 授权的额度超过限制 |
 | `INTERNAL_ERROR` | 500 | 服务器内部错误 |
 
 ---
@@ -403,21 +375,21 @@ V2接口完全基于现有数据库表结构实现，无需任何修改：
 
 #### Token表关键字段
 ```sql
--- model/token.go:13-30
+-- model/token.go
 type Token struct {
-    Id          int    `json:"id"`
-    UserId      int    `json:"user_id"`      -- 关联用户ID
-    Key         string `json:"key"`          -- 完整token_key (sk-...)
-    Name        string `json:"name"`         -- token名称
-    RemainQuota int    `json:"remain_quota"` -- 剩余额度
-    UsedQuota   int    `json:"used_quota"`   -- 已使用额度
-    -- ... 其他字段
+    Id             int    `json:"id"`
+    UserId         int    `json:"user_id"`         -- 关联用户ID
+    Key            string `json:"key"`             -- 完整token_key (sk-...)
+    Name           string `json:"name"`            -- token名称
+    UnlimitedQuota bool   `json:"unlimited_quota"` -- V2始终为true
+    RemainQuota    int    `json:"remain_quota"`    -- V2为0
+    UsedQuota      int    `json:"used_quota"`      -- 已使用额度
 }
 ```
 
 #### Log表关键字段
 ```sql
--- model/log.go:19-39
+-- model/log.go
 type Log struct {
     Id               int    `json:"id"`                -- 用作log_id
     UserId           int    `json:"user_id"`           -- 关联用户ID
@@ -427,33 +399,38 @@ type Log struct {
     ModelName        string `json:"model_name"`        -- 模型名
     PromptTokens     int    `json:"prompt_tokens"`     -- 输入tokens
     CompletionTokens int    `json:"completion_tokens"` -- 输出tokens
-    Quota            int    `json:"quota"`             -- 消费的quota (重要参考)
-    -- ... 其他字段
+    Quota            int    `json:"quota"`             -- 消费的quota
 }
 ```
 
 #### 平台用户映射
-- `platform_id: "asd"` → `User.Username: "platform_asd"`
+- `platform_id: "asd"` -> `User.Username: "platform_asd"`
+- 平台用户自动创建，Quota=499999500000（约$1M），IsExternal=true
 - 该用户下的所有Token都属于该平台
 - 通过JOIN查询获取平台级别的消费统计
 
-### 现有函数复用
+### BillingSession Trust Quota Bypass 兼容性
 
-V2接口将复用以下现有函数：
-- `model.GetLogByKey()` - 获取指定token的日志
-- `model.GetAllLogs()` - 按条件查询日志
-- `model.GetUserByUsername()` - 根据用户名获取用户信息
-- `common.ValidateUserToken()` - 验证token有效性
+V2 平台用户的设计与上游 BillingSession 完全兼容：
+
+1. 平台用户 Quota=499999500000（远大于任何单次请求预扣费）
+2. Token 设置 UnlimitedQuota=true
+3. 上游 BillingSession 检测到大额度 + 无限额度时触发 **Trust Quota Bypass**
+4. 效果：完全跳过预扣费（pre-consume）检查，消除"用户额度不足"错误
+5. 消费仅记录流水，不实际扣减平台用户余额
+
+这一机制自动化了 ADR-001 中的方案A，无需手动设置用户余额。
 
 ### 性能考虑
 
 - **索引利用**：充分利用现有索引（`idx_created_at_id`, `index_username_model_name`等）
 - **分页查询**：支持大数据量的分页查询
 - **JOIN优化**：Token表和User表都有适当的索引，JOIN性能良好
+- **token_key过滤**：按Token过滤时利用Token表索引，减少扫描范围
 
 ---
 
-## ❓ 常见问题 (FAQ)
+## 常见问题 (FAQ)
 
 ### Q1: 为什么V2 Token是无限额度？
 **A**: V2模式的设计理念：
@@ -464,7 +441,7 @@ V2接口将复用以下现有函数：
 
 **业务流程**：
 ```
-平台用户消费 → New API记录流水 → 平台查询流水 → 平台自己扣费
+平台用户消费 -> New API记录流水 -> 平台查询流水 -> 平台自己扣费
 ```
 
 ### Q2: Token格式为什么不能有连续的短横线？
@@ -474,37 +451,27 @@ V2接口将复用以下现有函数：
 - 额外的短横线会导致分割错误
 
 **示例**：
-- ✅ `sk-a99416b67cb54e178e9ffe8a55c255ae` → 验证"a99416b67cb54e178e9ffe8a55c255ae"
-- ❌ `sk-2-a99416b67cb54e178e9ffe8a55c255ae` → 验证"2"（错误）
+- 正确：`sk-a99416b67cb54e178e9ffe8a55c255ae` -> 验证"a99416b67cb54e178e9ffe8a55c255ae"
+- 错误：`sk-2-a99416b67cb54e178e9ffe8a55c255ae` -> 验证"2"（匹配失败）
 
-### Q3: 首次授权和重复授权有什么区别？
-**A**: 幂等性设计：
-
-| 操作 | 首次授权 | 重复授权 |
-|------|---------|---------|
-| **状态** | "authorized" | "updated_unlimited" |
-| **额度** | 首次设置的initial_quota | 0（无限额度） |
-| **目的** | 创建Token | 转为无限额度模式 |
-
-**实际效果**：
-- 首次：Token带有initial_quota（如5,000,000）
-- 重复：自动转为无限额度（current_quota=0）
+### Q3: 重复授权同一Token会怎样？
+**A**: 幂等设计，返回已有Token信息：
+- 所有Token从创建起即为 UnlimitedQuota=true
+- 重复调用不会修改Token状态
+- 返回 status: "existing"
 
 ### Q4: 为什么消费流水返回完整token_key？
-**A**: 平台方的需求（2025-11-18修复）：
+**A**: 平台方的需求：
 - 平台需要根据token_key匹配自己的用户
 - 完整密钥便于平台分组统计各Token消费
 - 安全性由平台间授权保证
 
-**修复前**：返回Token名称（不可用）
-**修复后**：返回完整密钥（`sk-abc123def456789xyz`）
-
-### Q5: initial_quota参数还有用吗？
-**A**: 已废弃（2025-11-18）：
-- ⚠️ V2 Token统一使用无限额度模式
-- initial_quota参数被系统忽略
-- 即使传入也不会限制Token额度
-- 建议不传该参数
+### Q5: 如何按Token过滤消费流水？
+**A**: 使用 `token_key` 查询参数（2026-04-06 新增）：
+```bash
+GET /api/v2/external/platforms/asd/logs?start_date=2026-04-01&end_date=2026-04-30&token_key=sk-abc123
+```
+返回仅包含该Token的消费记录，便于平台按Token维度对账。
 
 ### Q6: 如何计算平台应该向用户收费？
 **A**: 根据消费流水自行计费：
@@ -523,7 +490,6 @@ total_tokens = 550  // prompt + completion
 
 **方案3：自定义倍率**
 ```javascript
-// 平台可以设置自己的加价倍率
 platform_price = api_cost * 1.2  // 加价20%
 ```
 
@@ -531,10 +497,10 @@ platform_price = api_cost * 1.2  // 加价20%
 **A**: API支持分页查询：
 ```bash
 # 第1页（20条）
-GET /api/v2/external/platforms/asd/logs?start_date=2025-11-01&end_date=2025-11-30&page=1&page_size=20
+GET /api/v2/external/platforms/asd/logs?start_date=2026-04-01&end_date=2026-04-30&page=1&page_size=20
 
 # 第2页
-GET /api/v2/external/platforms/asd/logs?start_date=2025-11-01&end_date=2025-11-30&page=2&page_size=20
+GET /api/v2/external/platforms/asd/logs?start_date=2026-04-01&end_date=2026-04-30&page=2&page_size=20
 ```
 
 **响应包含分页信息**：
@@ -551,40 +517,35 @@ GET /api/v2/external/platforms/asd/logs?start_date=2025-11-01&end_date=2025-11-3
 ```
 
 ### Q8: V2和V1 API可以同时使用吗？
-**A**: ✅ 可以，完全独立：
-- V1用于个人用户前端
-- V2用于平台级别集成
+**A**: 可以，完全独立：
+- V1用于个人用户前端（独立额度模式）
+- V2用于平台级别集成（无限额度模式）
 - 数据库层面完全隔离
 - 不会互相影响
 
-👉 查看 [V1个人用户API文档](external-user-api.md)
-
-### Q9: 如何验证Token是否授权成功？
-**A**: 直接调用LLM API测试：
-```bash
-curl -X POST "http://localhost:3000/v1/chat/completions" \
-  -H "Authorization: Bearer sk-your-token" \
-  -H "Content-Type: application/json" \
-  -d '{"model": "deepseek-chat", "messages": [{"role": "user", "content": "test"}]}'
-```
-
-**成功**：返回模型响应
-**失败**：返回401/403错误
+### Q9: 平台用户的大额度会被消耗完吗？
+**A**: 不会。V2 模式下：
+- 平台用户 Quota=499999500000（约$1M）
+- Token 设置 UnlimitedQuota=true
+- BillingSession 触发 Trust Quota Bypass，跳过预扣费
+- 消费仅记录流水，不实际扣减用户余额
+- 因此平台用户额度不会随使用而减少
 
 ---
 
 ## 注意事项
 
 1. **额度单位**: `$1 USD = 500,000 quota`，所有额度相关字段均使用quota单位。
-2. **幂等性**: `authorize`接口是幂等的，多次调用相同`token_key`将转为无限额度模式。
+2. **幂等性**: `authorize`接口基于 `token_key` 幂等，重复调用返回已有Token。
 3. **日志唯一性**: 每条消费记录都有唯一的`log_id`（使用logs.id），可用于数据同步和去重。
 4. **时区**: 所有时间字段均使用UTC时间，格式为ISO 8601。
 5. **Token消费数据**: 响应中包含原始的`prompt_tokens`、`completion_tokens`和`quota_cost`，下游平台可自行换算费用或直接参考quota值。
 6. **平台隔离**: 不同`platform_id`的数据完全隔离，确保数据安全。
 7. **零数据库修改**: V2接口基于现有表结构实现，无需任何数据库调整。
 8. **Token密钥安全**: 消费流水返回完整token_key，仅在授权的平台间传输，注意API安全防护。
-9. **无限额度模式**: V2 Token自动获得无限额度（UnlimitedQuota=true），无需担心额度限制。
+9. **无限额度模式**: V2 Token创建时即为无限额度（UnlimitedQuota=true），无需额外配置。
+10. **Trust Quota Bypass**: 平台用户大额度配合无限额度Token，自动绕过上游预扣费检查。
 
 ---
-*文档版本：v2.0*
-*最后更新：2025-11-18*
+*文档版本：v3.0*
+*最后更新：2026-04-06*
