@@ -153,7 +153,7 @@ Token消费 → Token.RemainQuota独立扣减
 **特点**：
 - Token额度独立，互不影响
 - 删除Token时剩余额度退还用户
-- 支持模型限制（`model_limits`）和分组（`group`）
+- 支持模型限制（`model_limits`）和分组（`group`）— ⚠️ 数据存储已实现，运行时 enforcement 待完善
 - 充值幂等（同一 `payment_id` 不会重复扣款）
 
 ### V2 Token（无限额度模式）
@@ -199,7 +199,7 @@ curl -X POST "http://localhost:3000/api/user/external/topup" \
   }'
 ```
 
-#### 2. 创建Token（分配$20额度，限制模型）
+#### 2. 创建Token（分配$20额度）
 ```bash
 curl -X POST "http://localhost:3000/api/user/external/token" \
   -H "Content-Type: application/json" \
@@ -207,11 +207,11 @@ curl -X POST "http://localhost:3000/api/user/external/token" \
     "external_user_id": "user_001",
     "token_name": "我的API密钥",
     "allocated_quota": 10000000,
-    "expires_in_days": 365,
-    "model_limits": ["deepseek-chat", "gpt-4o"],
-    "group": "default"
+    "expires_in_days": 365
   }'
 ```
+
+> **注意**：`model_limits` 和 `group` 参数可在创建时传入并存储，但运行时模型白名单 enforcement 尚未完善，暂勿依赖此功能做访问控制。
 
 #### 3. 使用Token调用LLM
 ```bash
@@ -269,7 +269,7 @@ curl "http://localhost:3000/api/v2/external/platforms/asd/logs?token_key=sk-abc1
   1. `POST /api/user/external/sync` - 用户同步
   2. `POST /api/user/external/topup` - 用户充值（幂等）
   3. `POST /api/user/external/deduct` - 余额扣除
-  4. `POST /api/user/external/token` - 创建Token（支持 model_limits, group）
+  4. `POST /api/user/external/token` - 创建Token（⚠️ model_limits 存储已实现，enforcement 待完善）
   5. `DELETE /api/user/external/:id/token/:token_id` - 删除Token（退还额度）
   6. `GET /api/user/external/:id/tokens` - Token列表
   7. `POST /api/user/external/token/verify` - Token验证
@@ -369,6 +369,7 @@ go test ./controller/ -v -timeout 60s
 - [ADR-001: 额度模型设计](ADR-001-Quota-Model)
 - [ADR-002: 注销API设计](ADR-002-Deactivation-API)
 - [ADR-003: 采购Schema设计](ADR-003-Procurement-Schema)
+- [LH 集成指南](LH-Integration-Guide)
 - [Channel采购Schema](Channel-Procurement-Schema)
 - [Callback回调功能](Callback-Feature)
 - [开发指南](Development-Guide)

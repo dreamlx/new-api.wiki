@@ -11,6 +11,7 @@
 | [V2 API 规格](V2-External-User-API) | 平台集成模式，无限额度 |
 | [回调功能](Callback-Feature) | Token 消费回调（LH 集成） |
 | [Channel 采购 Schema](Channel-Procurement-Schema) | 采购源描述协议 v0.2（供给侧） |
+| [LH 集成指南](LH-Integration-Guide) | LH 平台正确集成路径（V1 + Callback + Internal） |
 | [Token 额度迁移指南](Token-Quota-Migration-Guide) | Token 额度模型变更说明 |
 
 ## 架构决策记录 (ADR)

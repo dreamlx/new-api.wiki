@@ -443,6 +443,7 @@ DELETE /api/user/external/{external_user_id}/token/{token_id}
 
 **说明**:
 - 使用**软删除**：Token记录保留（设置deleted_at），但无法使用
+- **删除时剩余额度（RemainQuota）退还到用户余额（User.Quota）**
 - 只能删除属于指定外部用户的Token
 - Token删除后立即失效
 - 删除会清除Token缓存
@@ -621,6 +622,7 @@ DELETE /api/user/external/{external_user_id}
 - 释放唯一性字段（Username、ExternalUserId等）
 - 清空关联字段（微信OpenID、支付宝ID等）
 - 禁用用户所有Token
+- **注销不退款**：用户余额和所有 Token 剩余额度作废，不退还
 - 注销后用户可使用相同`external_user_id`重新注册
 
 **请求参数**:
@@ -1184,9 +1186,8 @@ qwen-turbo 示例：
 ### Q5: 能否修改Token的allocated_quota？
 **A**: 不能。Token创建后：
 - ❌ 不支持额度修改或追加
-- ❌ 不支持额度回收到用户余额
 - ✅ 只能查看剩余额度（remain_quota）
-- ✅ 可以删除Token（但额度不退还）
+- ✅ 可以删除Token — **删除时剩余额度退还用户余额**
 
 ### Q6: V1和V2 API有什么区别？
 **A**: 核心区别在于计费模式：
