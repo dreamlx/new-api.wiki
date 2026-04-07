@@ -301,6 +301,7 @@ V1/V2 API 描述的是**需求侧**（用户和 Token 管理），采购信息�
   2. `GET /api/internal/channels/:id/procurement` - 获取单个 channel 采购信息
 - **鉴权**：admin token 或 IP 白名单
 - **用途**：路由决策、对账、容量规划
+- **实施计划**：[Epic-003: 采购集成](Epic-003-Procurement-Integration)
 
 ### 与 V1/V2 的交汇
 

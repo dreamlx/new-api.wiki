@@ -27,6 +27,7 @@
 |------|------|------|
 | [Epic-001: 外部用户系统](Epic-001-External-User) | ✅ 完成 | external_user_id 映射 + 7 个核心 API |
 | [Epic-002: OpenID微信小程序](Epic-002-Wechat-Miniprogram) | ✅ 完成 | OpenID 优先匹配 + 多平台统一 |
+| [Epic-003: 采购集成](Epic-003-Procurement-Integration) | 📋 规划中 | V2 扩展 + Internal API + 追溯字段 |
 
 ## 开发
 
