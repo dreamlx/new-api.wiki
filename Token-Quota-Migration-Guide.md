@@ -352,5 +352,5 @@ DROP TABLE IF EXISTS temp_token_allocation;
 ---
 
 **版本**: v1.0
-**更新日期**: 2025-11-18
+**更新日期**: 2026-03-18
 **维护者**: New API Team
