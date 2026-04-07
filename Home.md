@@ -21,6 +21,7 @@
 | [ADR-001: 额度模型](ADR-001-Quota-Model) | V1/V2 API 额度模型设计 |
 | [ADR-002: 停用 API](ADR-002-Deactivation-API) | 外部用户停用策略 |
 | [ADR-003: 采购 Schema](ADR-003-Procurement-Schema) | Channel 采购元数据设计 |
+| [ADR-004: WiseModel 重建](ADR-004-WiseModel-Rebuild) | 独立模块迁移，不合并 Subscription |
 
 ## 产品规划 (Epic)
 
