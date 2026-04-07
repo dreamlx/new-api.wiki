@@ -461,6 +461,6 @@ curl -X POST "http://localhost:3000/v1/chat/completions" \
 
 ---
 
-**最后更新**: 2025-11-18
+**最后更新**: 2026-03-18
 **作者**: Claude Code (专家模式)
 **版本**: v1.0
