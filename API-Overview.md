@@ -27,7 +27,7 @@
 - ✅ 每个用户可以创建多个API Token
 - ✅ 需要Token独立额度控制
 - ✅ 需要详细的用户消费记录
-- ✅ 🆕 需要实时消费回调通知（如CEC平台集成）
+- ✅ 🆕 需要实时消费回调通知（如LH平台集成）
 
 **选择 V2 API，如果你的场景是**：
 - ✅ 你是一个下游平台（如API转售平台）
@@ -211,7 +211,7 @@ curl -X GET "http://localhost:3000/api/v2/external/platforms/asd/logs?start_date
 ### 🆕 V1 Callback回调功能（可选扩展）
 - **文档**：[callback-feature.md](callback-feature.md)
 - **说明**：V1 API的可选扩展功能，非独立API
-- **使用场景**：下游平台（如CEC）需要实时接收消费通知
+- **使用场景**：下游平台（如LH）需要实时接收消费通知
 - **工作原理**：
   1. Token创建时配置`callback_url`（可选）
   2. Token消费时自动异步回调下游平台
