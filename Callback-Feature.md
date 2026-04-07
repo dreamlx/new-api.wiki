@@ -12,7 +12,7 @@
 
 ## 功能概述
 
-Token消费回调功能允许下游平台（如CEC）实时接收New API中Token的消费通知。每当Token成功消费时，New API会异步发送HTTP POST回调通知到配置的URL。
+Token消费回调功能允许下游平台（如LH）实时接收New API中Token的消费通知。每当Token成功消费时，New API会异步发送HTTP POST回调通知到配置的URL。
 
 **设计原则**：
 - ✅ **KISS**: 最小化改动，复用现有日志系统
@@ -23,22 +23,22 @@ Token消费回调功能允许下游平台（如CEC）实时接收New API中Token
 
 ## 使用场景
 
-### CEC平台集成示例
+### LH平台集成示例
 
 ```
-CEC平台需求：
+LH平台需求：
   ↓
-用户在CEC注册 → CEC为用户创建New API Token
+用户注册 → LH为用户创建New API Token
   ↓
-用户通过Token调用LLM → New API记录消费并回调CEC
+用户通过Token调用LLM → New API记录消费并回调LH
   ↓
-CEC接收回调 → 按用户+Token统计消费 → CEC自己计费
+LH接收回调 → 按用户+Token统计消费 → LH自己计费(对账)
 ```
 
 **关键特点**：
 - New API只回调**单次LLM请求**的消费信息
-- CEC自己做二次统计（按Token、按用户汇总）
-- "Agent消费" = CEC对用户多个Token消费的汇总
+- LH自己做二次统计（按Token、按用户汇总）
+- "渠道消费" = LH对用户多个Token消费的汇总
 
 ---
 
@@ -53,12 +53,12 @@ CEC接收回调 → 按用户+Token统计消费 → CEC自己计费
 curl -X POST "http://localhost:3000/api/user/external/token" \
   -H "Content-Type: application/json" \
   -d '{
-    "external_user_id": "cec_user_123",
-    "token_name": "CEC用户Token-001",
+    "external_user_id": "LH_user_123",
+    "token_name": "LH用户Token-001",
     "allocated_quota": 10000000,
     "expires_in_days": 365,
 
-    "callback_url": "https://cec.example.com/api/consume-notify",
+    "callback_url": "https://lh.example.com/api/consume-notify",
     "callback_enabled": true
   }'
 ```
@@ -82,11 +82,11 @@ curl -X POST "http://localhost:3000/api/user/external/token" \
   "data": {
     "token_id": 132,
     "access_key": "sk-abc123def456789...",
-    "token_name": "CEC用户Token-001",
+    "token_name": "用户Token-001",
     "expires_at": 1731449596,
     "remain_quota": 10000000,
     "callback_enabled": true,
-    "callback_url_masked": "https://cec.example.com/***"
+    "callback_url_masked": "https://lh.example.com/***"
   }
 }
 ```
@@ -107,7 +107,7 @@ LLM请求完成
   ↓ (是)
 异步goroutine发送HTTP POST
   ↓
-CEC接收通知（https://cec.example.com/api/consume-notify）
+LH平台接收通知（https://lh.example.com/api/consume-notify）
 ```
 
 ---
@@ -116,7 +116,7 @@ CEC接收通知（https://cec.example.com/api/consume-notify）
 
 **HTTP POST请求**:
 ```http
-POST https://cec.example.com/api/consume-notify
+POST https://lh.example.com/api/consume-notify
 Content-Type: application/json
 User-Agent: New-API-Callback/1.0
 
@@ -124,10 +124,10 @@ User-Agent: New-API-Callback/1.0
   "event": "token_consumed",
   "timestamp": 1700123456,
 
-  "external_user_id": "cec_user_123",
+  "external_user_id": "user_123",
   "token_id": 132,
   "token_key": "sk-abc123def456789...",  // 完整Token密钥
-  "token_name": "CEC用户Token-001",
+  "token_name": "用户Token-001",
 
   "model": "deepseek-chat",
   "prompt_tokens": 100,
@@ -145,9 +145,9 @@ User-Agent: New-API-Callback/1.0
 |------|------|------|
 | `event` | string | 固定值："token_consumed" |
 | `timestamp` | int64 | Unix时间戳 |
-| `external_user_id` | string | CEC用户ID |
+| `external_user_id` | string | LH用户ID |
 | `token_id` | int | Token ID |
-| `token_key` | string | 完整Token密钥（便于CEC分组统计） |
+| `token_key` | string | 完整Token密钥（便于分组统计） |
 | `token_name` | string | Token名称 |
 | `model` | string | 模型名称（如deepseek-chat） |
 | `prompt_tokens` | int | 输入tokens数量 |
@@ -159,7 +159,7 @@ User-Agent: New-API-Callback/1.0
 
 ---
 
-## CEC端实现示例
+## LH实现示例
 
 ### Python Flask实现
 
@@ -178,7 +178,7 @@ def consume_notify():
     amount = data['amount_usd']
     model = data['model']
 
-    # 2. 保存消费记录到CEC数据库
+    # 2. 保存消费记录到LH数据库
     consumption = TokenConsumption(
         user_id=user_id,
         token_key=token_key,
@@ -201,7 +201,7 @@ if __name__ == '__main__':
 
 ---
 
-### CEC端统计示例
+### LH端统计示例
 
 ```python
 from sqlalchemy import func
@@ -244,13 +244,13 @@ def get_user_tokens_breakdown(user_id, start_date, end_date):
     ).all()
 
 # 使用示例
-user_total = get_user_total_consumption('cec_user_123', '2025-11-18', '2025-11-19')
+user_total = get_user_total_consumption('user_123', '2025-11-18', '2025-11-19')
 print(f"用户总消费: ${user_total:.4f}")
 
 token_stats = get_token_consumption('sk-abc123...', '2025-11-18', '2025-11-19')
 print(f"Token消费: {token_stats.request_count}次请求, ${token_stats.total_cost:.4f}")
 
-breakdown = get_user_tokens_breakdown('cec_user_123', '2025-11-18', '2025-11-19')
+breakdown = get_user_tokens_breakdown('user_123', '2025-11-18', '2025-11-19')
 for item in breakdown:
     print(f"  {item.token_name}: {item.request_count}次, ${item.total_cost:.4f}")
 ```
@@ -269,7 +269,7 @@ location /api/consume-notify {
     allow 1.2.3.4;      # New API服务器IP
     deny all;
 
-    proxy_pass http://cec_backend;
+    proxy_pass http://lh_backend;
 }
 ```
 
@@ -297,22 +297,22 @@ location /api/consume-notify {
   ↓
 不重试，不阻塞
   ↓
-CEC可通过补偿接口查询遗漏记录
+LH可通过补偿接口查询遗漏记录
 ```
 
 **日志示例**:
 ```
 2025-11-18 10:30:00 [INFO] callback success: tokenId=132, status=200
 2025-11-18 10:31:00 [WARN] callback failed: tokenId=132, status=500
-2025-11-18 10:32:00 [ERROR] callback request failed: tokenId=132, url=https://cec.example.com/api/notify, error=timeout
+2025-11-18 10:32:00 [ERROR] callback request failed: tokenId=132, url=https://lh.example.com/api/notify, error=timeout
 ```
 
 ### 补偿机制（可选）
 
-**CEC定期查询补偿**:
+**LH定期查询补偿**:
 ```bash
-# CEC定期调用V1 API的消费记录查询接口
-curl "http://new-api.com/api/user/external/cec_user_123/logs?start_time=1700000000&end_time=1700086400"
+# LH定期调用V1 API的消费记录查询接口
+curl "http://new-api.com/api/user/external/user_123/logs?start_time=1700000000&end_time=1700086400"
 ```
 
 对比回调接收的记录和查询结果，补偿遗漏的消费记录。
@@ -386,10 +386,10 @@ curl -X POST "http://localhost:3000/api/user/external/token" \
   }'
 ```
 
-**2. 启动CEC模拟服务**:
+**2. 启动LH模拟服务**:
 ```python
 # 运行上面的Flask示例
-python cec_callback_server.py
+python lh_callback_server.py
 ```
 
 **3. 使用Token调用LLM**:
@@ -403,8 +403,8 @@ curl -X POST "http://localhost:3000/v1/chat/completions" \
   }'
 ```
 
-**4. 验证CEC收到回调**:
-检查CEC服务日志，应该看到回调数据。
+**4. 验证LH收到回调**:
+检查LH服务日志，应该看到回调数据。
 
 ---
 
@@ -415,15 +415,15 @@ curl -X POST "http://localhost:3000/v1/chat/completions" \
 **A**: 不需要区分。
 
 - New API只记录**单次LLM请求**的消费
-- "Agent消费" = CEC对用户多个Token消费的汇总
-- CEC收到回调后自己按`token_key`分组统计
+- "Agent消费" = LH对用户多个Token消费的汇总
+- LH收到回调后自己按`token_key`分组统计
 
 ### Q2: 回调失败怎么办？
 
 **A**: 回调失败只记录日志，不影响主流程。
 
 - 原因：KISS原则，不做复杂重试
-- 补偿：CEC定期调用`GET /api/user/external/:id/logs`查询遗漏
+- 补偿：LH定期调用`GET /api/user/external/:id/logs`查询遗漏
 
 ### Q3: 回调是同步还是异步？
 
@@ -457,7 +457,7 @@ curl -X POST "http://localhost:3000/v1/chat/completions" \
 ✅ **失败友好**: 回调失败不影响服务，只记录日志
 ✅ **安全简单**: IP白名单机制，Nginx层防护
 ✅ **灵活配置**: Token级别控制，不是全局配置
-✅ **完整Token密钥**: 便于CEC按Token分组统计
+✅ **完整Token密钥**: 便于LH按Token分组统计
 
 ---
 
