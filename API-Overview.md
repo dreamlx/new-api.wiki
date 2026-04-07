@@ -290,6 +290,28 @@ curl "http://localhost:3000/api/v2/external/platforms/asd/logs?token_key=sk-abc1
 
 ---
 
+## Channel 采购信息（供给侧）
+
+V1/V2 API 描述的是**需求侧**（用户和 Token 管理），采购信息描述的是**供给侧**（上游 channel 的成本、约束、配额）。
+
+- **文档**：[Channel-Procurement-Schema](Channel-Procurement-Schema)
+- **ADR**：[ADR-003: 采购 Schema 设计](ADR-003-Procurement-Schema)
+- **核心接口**：
+  1. `GET /api/internal/channels/procurement` - 获取所有 channel 采购信息
+  2. `GET /api/internal/channels/:id/procurement` - 获取单个 channel 采购信息
+- **鉴权**：admin token 或 IP 白名单
+- **用途**：路由决策、对账、容量规划
+
+### 与 V1/V2 的交汇
+
+```
+LH 请求 → V1/V2 Token 鉴权 → New API 路由到 channel → logs 记录 channel_id
+                                                              ↓
+LH 对账 ← procurement 成本 × logs 消耗量 ← /api/internal/channels/procurement
+```
+
+---
+
 ## ❓ 常见问题 (FAQ)
 
 ### Q1: V1和V2可以同时使用吗？
@@ -345,6 +367,8 @@ go test ./controller/ -v -timeout 60s
 ### 相关文档
 - [ADR-001: 额度模型设计](ADR-001-Quota-Model)
 - [ADR-002: 注销API设计](ADR-002-Deactivation-API)
+- [ADR-003: 采购Schema设计](ADR-003-Procurement-Schema)
+- [Channel采购Schema](Channel-Procurement-Schema)
 - [Callback回调功能](Callback-Feature)
 - [开发指南](Development-Guide)
 
